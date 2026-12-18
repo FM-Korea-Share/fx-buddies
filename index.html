@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>환율 비교 위젯 설치하기</title>
+<style>
+  :root { --ground: #FAF6EC; --well: #F1E9D6; --ink: #2E2418; --gray: #6E6457; --gold: #9A6A00; }
+  @media (prefers-color-scheme: dark) { :root { --ground: #241C14; --well: #33281C; --ink: #F5EEDF; --gray: #BDB3A3; --gold: #F2B93B; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--ground); color: var(--ink); font: 17px/1.6 -apple-system, "Apple SD Gothic Neo", system-ui, sans-serif; }
+  main { max-width: 560px; margin: 0 auto; padding: 28px 20px 48px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  .lead { color: var(--gray); margin: 0 0 20px; }
+  .buddies { display: grid; grid-template-columns: repeat(9, 1fr); gap: 2px; margin: 8px 0 24px; }
+  .buddies img { width: 100%; height: auto; }
+  ol { list-style: none; padding: 0; margin: 0; counter-reset: step; }
+  ol > li { counter-increment: step; background: var(--well); border-radius: 16px; padding: 16px 16px 16px 60px; margin: 0 0 12px; position: relative; }
+  ol > li::before { content: counter(step); position: absolute; left: 16px; top: 16px; width: 30px; height: 30px; border-radius: 15px; background: var(--gold); color: var(--ground); font-weight: 700; display: grid; place-items: center; }
+  ul li { margin: 0 0 6px; }
+  ol > li b { display: block; font-size: 18px; margin-bottom: 4px; }
+  li p { margin: 4px 0; color: var(--gray); }
+  .btn { display: inline-block; margin-top: 8px; padding: 12px 18px; border-radius: 12px; border: 0; background: var(--ink); color: var(--ground); font-family: inherit; font-size: 17px; font-weight: 600; line-height: 1; text-decoration: none; cursor: pointer; }
+  .btn.quiet { background: transparent; color: var(--ink); border: 1px solid var(--gray); }
+  #done { color: var(--gold); font-weight: 600; margin-left: 8px; }
+  h2 { font-size: 20px; margin: 28px 0 8px; }
+  ul { padding-left: 20px; color: var(--gray); }
+  .small { font-size: 14px; color: var(--gray); }
+</style>
+</head>
+<body>
+<main>
+  <h1>환율 비교 위젯</h1>
+  <p class="lead">아시아 9개국 통화를 캐릭터와 함께 비교하는 아이폰 위젯이에요. 무료 앱 Scriptable로 동작해요.</p>
+  <div class="buddies" aria-label="9개국 캐릭터">
+    <img src="krw.png" alt="한국 원 백호"><img src="jpy.png" alt="일본 엔 시바견"><img src="cny.png" alt="중국 위안 판다">
+    <img src="twd.png" alt="대만 달러 반달가슴곰"><img src="thb.png" alt="태국 바트 코끼리"><img src="myr.png" alt="말레이시아 링깃 호랑이">
+    <img src="sgd.png" alt="싱가포르 달러 사자 인어"><img src="vnd.png" alt="베트남 동 물소"><img src="php.png" alt="필리핀 페소 태양 새">
+  </div>
+
+  <ol>
+    <li>
+      <b>Scriptable 설치</b>
+      <p>App Store에서 무료 앱 Scriptable을 받아 주세요. iOS 15.5 이상이 필요해요.</p>
+      <a class="btn quiet" href="https://apps.apple.com/app/id1405459188">App Store에서 열기</a>
+    </li>
+    <li>
+      <b>코드 복사</b>
+      <p>아래 버튼을 누르면 위젯 코드가 복사돼요.</p>
+      <button class="btn" id="copy" disabled>코드 불러오는 중…</button><span id="done" hidden>복사됐어요</span>
+      <p class="small">복사가 안 되면 <a href="fx-buddies.js">코드 보기</a>에서 전체 선택 후 복사해 주세요.</p>
+    </li>
+    <li>
+      <b>Scriptable에 붙여넣기</b>
+      <p>Scriptable을 열고 오른쪽 위 <b style="display:inline">+</b>를 눌러 새 스크립트에 붙여넣어요. 맨 위 제목을 눌러 이름을 <b style="display:inline">환율 비교</b>로 바꾸고 Done을 눌러요.</p>
+      <p>▶ 버튼으로 한 번 실행하면 통화와 금액을 고르는 메뉴가 열려요.</p>
+    </li>
+    <li>
+      <b>홈 화면에 위젯 추가</b>
+      <p>홈 화면 빈 곳을 길게 누르고 → 편집 → 위젯 추가 → Scriptable → 크기를 골라 추가해요.</p>
+      <p>추가된 위젯을 길게 눌러 <b style="display:inline">위젯 편집</b> → Script에서 <b style="display:inline">환율 비교</b>를 골라요.</p>
+    </li>
+  </ol>
+
+  <h2>쓰는 법</h2>
+  <ul>
+    <li>위젯을 누르면 메뉴가 열려요: 보낼 통화, 받을 통화, 금액 직접 입력, 두 통화 맞바꾸기.</li>
+    <li>고른 내용은 위젯에 반영돼요. 바로 안 바뀌면 잠시 뒤에 바뀌어요.</li>
+    <li>잠금 화면에도 놓을 수 있어요: 잠금 화면 길게 누르기 → 사용자화 → 위젯 추가 → Scriptable.</li>
+  </ul>
+
+  <h2>알아 두기</h2>
+  <ul>
+    <li>통화: 한국 원, 일본 엔, 중국 위안, 대만 달러, 태국 바트, 말레이시아 링깃, 싱가포르 달러, 베트남 동, 필리핀 페소.</li>
+    <li>환율은 공개 환율 자료(fawazahmed0 currency-api)를 하루 단위로 써요. 은행에서 실제로 바꿀 때의 환율과는 다를 수 있어요.</li>
+    <li>위젯은 약 1시간마다 새로고침을 요청하지만, 실제 시점은 iOS가 정해요. 인터넷이 없으면 마지막으로 받은 값을 보여줘요.</li>
+    <li>개인 정보는 모으지 않아요. 고른 통화와 금액은 내 폰의 Scriptable 안에만 저장돼요.</li>
+  </ul>
+</main>
+<script>
+  const btn = document.getElementById("copy"), done = document.getElementById("done");
+  let code = "";
+  fetch("fx-buddies.js", { cache: "no-store" }).then(r => { if (!r.ok) throw new Error(r.status); return r.text(); })
+    .then(t => { code = t; btn.disabled = false; btn.textContent = "코드 복사"; })
+    .catch(() => { btn.textContent = "코드를 못 불러왔어요"; });
+  function fallbackCopy(t) {
+    const ta = document.createElement("textarea"); ta.value = t; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
+    document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, t.length);
+    const ok = document.execCommand("copy"); document.body.removeChild(ta); return ok;
+  }
+  btn.addEventListener("click", () => {
+    if (!code) return;
+    const show = () => { done.hidden = false; btn.textContent = "다시 복사"; };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(code).then(show, () => { if (fallbackCopy(code)) show(); });
+    else if (fallbackCopy(code)) show();
+  });
+</script>
+</body>
+</html>
