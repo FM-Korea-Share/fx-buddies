@@ -57,7 +57,9 @@ async function getDay(tag) {
   return { date: j.date, row };
 }
 function readCache() { try { const c = JSON.parse(fm.readString(RATES_FILE)); if (c && c.rows && c.day) return c; } catch (e) {} return null; }
-function shape(cache, stale) { return { day: cache.day, rows: cache.rows, dates: Object.keys(cache.rows).sort(), stale }; }
+function shape(cache, stale) { return { day: cache.day, rows: cache.rows, dates: Object.keys(cache.rows).sort(), at: cache.at, stale }; }
+const two = n => String(n).padStart(2, "0");
+const stamp = at => { const d = new Date(at); return (d.getMonth() + 1) + "/" + d.getDate() + " " + two(d.getHours()) + ":" + two(d.getMinutes()) + " 업데이트"; };
 async function loadRates() {
   const cache = readCache() || { day: "", rows: {} };
   let latest;
@@ -67,7 +69,7 @@ async function loadRates() {
   const got = await Promise.all(want.map(d => getDay(d).catch(() => null)));
   for (const g of got) if (g) rows[g.date] = g.row;
   for (const d of Object.keys(rows)) if (Date.parse(d + "T00:00:00Z") < base - 31 * DAY) delete rows[d];
-  const fresh = { day: latest.date, rows };
+  const fresh = { day: latest.date, rows, at: Date.now() };
   fm.writeString(RATES_FILE, JSON.stringify(fresh));
   return shape(fresh, false);
 }
@@ -77,7 +79,7 @@ function facts(s, data) {
   const series = data.dates.map(d => data.rows[d]).filter(r => r[s.src] > 0 && r[s.dst] > 0).map(r => rateOf(r, s.src, s.dst));
   const rate = series[series.length - 1], was = series.length > 1 ? series[series.length - 2] : rate, u = unitOf(rate);
   const pct = Math.round((rate / was - 1) * 10000) / 100;
-  return { series, rate, u, pct, conv: s.qty * rate,
+  return { series, rate, u, pct, conv: s.qty * rate, updated: data.at ? stamp(data.at) : "",
     rateLine: whole(u) + " " + s.src + " = " + fmt(u * rate) + " " + s.dst,
     change: (pct > 0 ? "\u25B2 " : pct < 0 ? "\u25BC " : "") + Math.abs(pct).toFixed(2) + "%",
     date: new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", weekday: "short", timeZone: "UTC" }).format(new Date(data.day + "T12:00:00Z")) };
@@ -155,24 +157,35 @@ async function buildWidget(family, s, data) {
     text(w, money(s.dst, f.conv), F.hero(26), C.accent, { scale: 0.5 });
     w.addSpacer(2);
     text(w, f.rateLine, F.reg(11), C.gray, { scale: 0.7 });
+    if (f.updated) text(w, f.updated, F.reg(11), C.gray, { scale: 0.7 });
     return w;
   }
 
   if (family === "medium") {
+    w.setPadding(12, 16, 12, 16);
+    const body = w.addStack(); body.centerAlignContent();
+    // 왼쪽: 두 통화 (캐릭터 + 코드 + 금액)
+    const left = body.addStack(); left.layoutVertically();
     const row = (code, img, value, color) => {
-      const r = w.addStack(); r.centerAlignContent();
-      picture(r, img, 44); r.addSpacer(6);
-      const c = text(r, code, F.semi(15), C.gray); r.addSpacer(10);
+      const r = left.addStack(); r.centerAlignContent();
+      picture(r, img, 52); r.addSpacer(6);
+      text(r, code, F.semi(15), C.gray); r.addSpacer(8);
       text(r, value, F.hero(28), color, { scale: 0.5 }); r.addSpacer();
-      return c;
     };
     row(s.src, srcArt, whole(s.qty), C.ink);
-    w.addSpacer(4);
+    left.addSpacer(2);
     row(s.dst, dstArt, fmt(f.conv), C.accent);
+    body.addSpacer(10);
+    // 오른쪽: 한 달 그래프와 등락률
+    const right = body.addStack(); right.layoutVertically();
+    const ci = right.addImage(chart(f.series.map(v => v * f.u), 104, 64)); ci.imageSize = new Size(104, 64);
+    right.addSpacer(4);
+    const lab = right.addStack(); lab.size = new Size(104, 0);
+    text(lab, "한 달", F.reg(13), C.gray); lab.addSpacer(); text(lab, f.change, F.reg(13), C.gray);
     w.addSpacer();
     const b = w.addStack(); b.centerAlignContent();
-    text(b, f.rateLine, F.reg(13), C.gray, { scale: 0.8 }); b.addSpacer(8); text(b, f.change, F.reg(13), C.gray); b.addSpacer();
-    if (data.stale) text(b, f.date, F.reg(11), C.gray);
+    text(b, f.rateLine, F.reg(13), C.gray, { scale: 0.8 }); b.addSpacer(8);
+    if (f.updated) text(b, f.updated, F.reg(12), C.gray);
     return w;
   }
 
@@ -196,7 +209,10 @@ async function buildWidget(family, s, data) {
   const xl = family === "extraLarge";
   const ch = w.addImage(chart(f.series.map(v => v * f.u), 300, xl ? 120 : 90)); ch.imageSize = new Size(306, xl ? 120 : 90);
   w.addSpacer(4);
-  text(w, "한 달 최저 " + fmt(f.u * Math.min(...f.series)) + " \u00B7 최고 " + fmt(f.u * Math.max(...f.series)), F.reg(13), C.gray);
+  const lh = w.addStack();
+  text(lh, "한 달 최저 " + fmt(f.u * Math.min(...f.series)) + " \u00B7 최고 " + fmt(f.u * Math.max(...f.series)), F.reg(13), C.gray, { scale: 0.8 });
+  lh.addSpacer(8);
+  if (f.updated) text(lh, f.updated, F.reg(13), C.gray);
   if (xl) {
     w.addSpacer(12);
     text(w, "빠른 환산", F.semi(15), C.ink);

@@ -118,6 +118,26 @@ test("small shows the mascots of both currencies and the converted amount", asyn
   assert.ok(out.widget.texts().includes("\u00A51,238"));
 });
 
+test("medium fills its right side with a month chart and the change", async () => {
+  const out = await run({ family: "medium", net: online() });
+  assert.ok(out.widget.images().some(i => i.name.startsWith("chart:")), "a chart image is drawn");
+  assert.ok(out.widget.texts().includes("한 달"), out.widget.texts().join("|"));
+});
+
+for (const family of ["small", "medium", "large"]) {
+  test(`${family} shows when the rates were last updated`, async () => {
+    const out = await run({ family, net: online(), now: Date.UTC(2026, 11, 18, 9, 5) });
+    assert.ok(out.widget.texts().includes("12/18 09:05 업데이트"), out.widget.texts().join("|"));
+  });
+}
+
+test("offline, the update time stays at the last successful load", async () => {
+  const disk = makeDisk();
+  await run({ net: online(), disk, now: Date.UTC(2026, 11, 18, 9, 5) });
+  const out = await run({ family: "medium", net: offline(), disk, now: Date.UTC(2026, 11, 18, 11, 40) });
+  assert.ok(out.widget.texts().includes("12/18 09:05 업데이트"), out.widget.texts().join("|"));
+});
+
 test("large draws a month chart", async () => {
   const out = await run({ family: "large", net: online() });
   assert.ok(out.widget.images().some(i => i.name.startsWith("chart:")));
