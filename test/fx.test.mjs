@@ -13,7 +13,17 @@ const reply = url => {
   const k = 1 - back * 0.001;
   return { date, krw: { krw: 1, usd: 0.00068, ...Object.fromEntries(Object.entries(BASE).map(([c, v]) => [c, v * k])) } };
 };
-const online = () => makeNet({ [API + "*"]: reply, [ART + "*"]: "png" });
+// ECB rates through Frankfurter: 1 KRW in each of the 6 ECB currencies, on weekdays only.
+const ECB = "https://api.frankfurter.dev/v1/";
+const weekdays = (from, to) => { const out = []; for (let t = Date.parse(from + "T00:00:00Z"); t <= Date.parse(to + "T00:00:00Z"); t += 86400000) { const d = new Date(t); if (d.getUTCDay() % 6) out.push(d.toISOString().slice(0, 10)); } return out; };
+const ecbReply = (jpy = BASE.jpy) => url => {
+  const start = url.slice(ECB.length).split("..")[0];
+  const days = weekdays(start, "2026-12-18");
+  return { amount: 1, base: "KRW", start_date: days[0], end_date: days.at(-1),
+    rates: Object.fromEntries(days.map(d => { const back = (Date.UTC(2026, 11, 18) - Date.parse(d + "T00:00:00Z")) / 86400000, k = 1 - back * 0.001;
+      return [d, { JPY: jpy * k, CNY: BASE.cny * k, THB: BASE.thb * k, MYR: BASE.myr * k, SGD: BASE.sgd * k, PHP: BASE.php * k }]; })) };
+};
+const online = (jpy) => makeNet({ [API + "*"]: reply, [ECB + "*"]: ecbReply(jpy), [ART + "*"]: "png" });
 const offline = () => makeNet({});
 const STATE = "/docs/fx-buddies/state.json", RATES = "/docs/fx-buddies/rates.json";
 // objects made inside the script's sandbox have their own prototypes: compare them as plain data
@@ -153,6 +163,66 @@ test("offline with saved rates still shows the last values", async () => {
 test("offline with nothing saved says there are no rates yet", async () => {
   const out = await run({ family: "medium", net: offline() });
   assert.ok(out.widget.texts().some(s => s.includes("환율을 불러오지 못했어요")), out.widget.texts().join("|"));
+});
+
+// --- ECB as the main source ------------------------------------------------
+const withState = s => makeDisk({ [STATE]: JSON.stringify(s) });
+
+test("ECB currencies use the ECB rate, and the widget says so", async () => {
+  // ECB says 1 KRW = 0.12 JPY, the other source says 0.1238
+  const out = await run({ family: "medium", net: online(0.12) });
+  const t = out.widget.texts();
+  assert.ok(t.includes("1,200"), t.join("|"));
+  assert.ok(t.some(s => s.startsWith("ECB \u00B7")), t.join("|"));
+});
+
+test("a pair with TWD uses the other source for TWD and is marked ECB·기타", async () => {
+  const out = await run({ family: "medium", net: online(0.12), disk: withState({ src: "JPY", dst: "TWD", qty: 1000 }) });
+  const t = out.widget.texts();
+  // 1000 JPY = 1000 / 0.12 KRW = 8,333 KRW = 8,333 * 0.025 TWD = 208.33
+  assert.ok(t.includes("208"), t.join("|"));
+  assert.ok(t.some(s => s.startsWith("ECB\u00B7기타 \u00B7")), t.join("|"));
+});
+
+test("TWD to VND uses only the other source and is marked 기타", async () => {
+  const out = await run({ family: "medium", net: online(0.12), disk: withState({ src: "TWD", dst: "VND", qty: 1000 }) });
+  assert.ok(out.widget.texts().some(s => s.startsWith("기타 \u00B7")), out.widget.texts().join("|"));
+});
+
+test("the ECB month chart has a point for each ECB working day", async () => {
+  const { api } = await run({ net: online(0.12) });
+  const data = await api.loadRates();
+  const f = api.facts({ src: "KRW", dst: "JPY", qty: 10000 }, data);
+  assert.equal(f.series.length, weekdays("2026-11-16", "2026-12-18").length);
+  assert.equal(f.source, "ECB");
+});
+
+test("ECB is asked once per load, for a month from base KRW without TWD or VND", async () => {
+  const net = online();
+  await run({ net });
+  const asks = net.seen.filter(u => u.startsWith(ECB));
+  assert.equal(asks.length, 1);
+  assert.match(asks[0], /^https:\/\/api\.frankfurter\.dev\/v1\/2026-11-16\.\.\?base=KRW&symbols=JPY,CNY,THB,MYR,SGD,PHP$/);
+});
+
+test("if ECB cannot be reached and nothing is saved, the other source fills in and is marked 기타", async () => {
+  const net = makeNet({ [API + "*"]: reply, [ART + "*"]: "png" });
+  const out = await run({ family: "medium", net });
+  const t = out.widget.texts();
+  assert.ok(t.includes("1,238"), t.join("|"));
+  assert.ok(t.some(s => s.startsWith("기타 \u00B7")), t.join("|"));
+});
+
+test("if ECB cannot be reached, saved ECB rates are kept", async () => {
+  const disk = makeDisk();
+  await run({ net: online(0.12), disk });
+  const out = await run({ family: "medium", disk, net: makeNet({ [API + "*"]: reply, [ART + "*"]: "png" }) });
+  assert.ok(out.widget.texts().includes("1,200"), out.widget.texts().join("|"));
+});
+
+test("large names the source next to the date", async () => {
+  const out = await run({ family: "large", net: online(0.12) });
+  assert.ok(out.widget.texts().some(s => /12월 18일.*\u00B7 ECB$/.test(s)), out.widget.texts().join("|"));
 });
 
 // --- menu in the app ---------------------------------------------------------

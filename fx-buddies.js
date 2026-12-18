@@ -4,7 +4,8 @@
 
 // 환율 비교 (fx-buddies) — 아시아 9개국 통화를 캐릭터와 함께 비교하는 Scriptable 위젯
 // 위젯을 누르면 메뉴가 열려요: 보낼 통화, 받을 통화, 금액 입력, 맞바꾸기.
-// 환율: fawazahmed0/currency-api (jsDelivr), 원화 기준. 캐릭터: FM-Korea-Share/fx-buddies
+// 환율: 7개국은 유럽중앙은행(ECB) 기준환율(Frankfurter), 대만 달러·베트남 동은 fawazahmed0/currency-api.
+// 둘 다 원화 기준으로 맞춰 계산해요. 캐릭터: FM-Korea-Share/fx-buddies
 
 const CUR = ["KRW", "JPY", "CNY", "TWD", "THB", "MYR", "SGD", "VND", "PHP"];
 const SIGN = { KRW: "\u20A9", JPY: "\u00A5", CNY: "CN\u00A5", TWD: "NT$", THB: "\u0E3F", MYR: "RM", SGD: "S$", VND: "\u20AB", PHP: "\u20B1" };
@@ -13,6 +14,9 @@ const BASE = { KRW: 10000, JPY: 1000, CNY: 100, TWD: 1000, THB: 1000, MYR: 100, 
 const START = { src: "KRW", dst: "JPY", qty: 10000 };
 const ART = "https://cdn.jsdelivr.net/gh/FM-Korea-Share/fx-buddies@main/";
 const API = "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@";
+const ECB_API = "https://api.frankfurter.dev/v1/";
+const ECB_CUR = ["KRW", "JPY", "CNY", "THB", "MYR", "SGD", "PHP"];   // ECB가 발표하는 통화 (TWD·VND는 없음)
+const isEcb = c => ECB_CUR.includes(c);
 const DAY = 86400000;
 
 const fm = FileManager.local();
@@ -56,33 +60,57 @@ async function getDay(tag) {
   if (!(row.JPY > 0) || !j.date) throw new Error("bad rates " + tag);
   return { date: j.date, row };
 }
+// ECB: 한 달 치 영업일을 요청 한 번에, 1원당 값으로
+async function getEcb() {
+  const start = new Date(Date.now() - 32 * DAY).toISOString().slice(0, 10);
+  const req = new Request(ECB_API + start + "..?base=KRW&symbols=" + ECB_CUR.slice(1).join(","));
+  req.timeoutInterval = 10;
+  const j = await req.loadJSON(), rows = {};
+  for (const [d, r] of Object.entries((j && j.rates) || {})) if (r && r.JPY > 0) rows[d] = { KRW: 1, ...r };
+  const dates = Object.keys(rows).sort();
+  if (!dates.length) throw new Error("bad ECB rates");
+  return { day: dates[dates.length - 1], rows };
+}
 function readCache() { try { const c = JSON.parse(fm.readString(RATES_FILE)); if (c && c.rows && c.day) return c; } catch (e) {} return null; }
-function shape(cache, stale) { return { day: cache.day, rows: cache.rows, dates: Object.keys(cache.rows).sort(), at: cache.at, stale }; }
+function shape(cache, stale) { return { day: cache.day, rows: cache.rows, dates: Object.keys(cache.rows).sort(), at: cache.at, ecb: cache.ecb || null, stale }; }
 const two = n => String(n).padStart(2, "0");
 const stamp = at => { const d = new Date(at); return (d.getMonth() + 1) + "/" + d.getDate() + " " + two(d.getHours()) + ":" + two(d.getMinutes()) + " 업데이트"; };
 async function loadRates() {
   const cache = readCache() || { day: "", rows: {} };
-  let latest;
-  try { latest = await getDay("latest"); } catch (e) { return cache.day ? shape(cache, true) : null; }
+  const [latest, ecbNew] = await Promise.all([getDay("latest").catch(() => null), getEcb().catch(() => null)]);
+  const ecb = ecbNew || cache.ecb || null;
+  if (!latest) return cache.day ? shape({ ...cache, ecb }, true) : null;
   const rows = { ...cache.rows, [latest.date]: latest.row }, base = Date.parse(latest.date + "T00:00:00Z"), want = [];
   for (let k = 2; k <= 30; k += 2) { const d = new Date(base - k * DAY).toISOString().slice(0, 10); if (!rows[d]) want.push(d); }
   const got = await Promise.all(want.map(d => getDay(d).catch(() => null)));
   for (const g of got) if (g) rows[g.date] = g.row;
   for (const d of Object.keys(rows)) if (Date.parse(d + "T00:00:00Z") < base - 31 * DAY) delete rows[d];
-  const fresh = { day: latest.date, rows, at: Date.now() };
+  const fresh = { day: latest.date, rows, at: Date.now(), ecb };
   fm.writeString(RATES_FILE, JSON.stringify(fresh));
   return shape(fresh, false);
 }
 
 // 화면에 쓰는 값들
+// 어느 자료로 계산할지: 두 통화가 모두 ECB면 ECB, 하나만 ECB면 섞어서, 둘 다 아니면 기타
+function sourceFor(s, data) {
+  const ecb = data.ecb;
+  if (ecb && isEcb(s.src) && isEcb(s.dst)) { const dates = Object.keys(ecb.rows).sort(); return { name: "ECB", dates, day: ecb.day, val: (d, c) => ecb.rows[d][c] }; }
+  if (ecb && (isEcb(s.src) || isEcb(s.dst))) {
+    const ed = Object.keys(ecb.rows).sort();
+    const ecbAt = d => { let pick = ed[0]; for (const x of ed) if (x <= d) pick = x; return ecb.rows[pick]; };   // 그날 또는 그 전 마지막 영업일
+    return { name: "ECB\u00B7기타", dates: data.dates, day: data.day, val: (d, c) => (isEcb(c) ? ecbAt(d)[c] : data.rows[d][c]) };
+  }
+  return { name: "기타", dates: data.dates, day: data.day, val: (d, c) => data.rows[d][c] };
+}
 function facts(s, data) {
-  const series = data.dates.map(d => data.rows[d]).filter(r => r[s.src] > 0 && r[s.dst] > 0).map(r => rateOf(r, s.src, s.dst));
+  const src = sourceFor(s, data);
+  const series = src.dates.map(d => [src.val(d, s.src), src.val(d, s.dst)]).filter(([a, b]) => a > 0 && b > 0).map(([a, b]) => b / a);
   const rate = series[series.length - 1], was = series.length > 1 ? series[series.length - 2] : rate, u = unitOf(rate);
   const pct = Math.round((rate / was - 1) * 10000) / 100;
-  return { series, rate, u, pct, conv: s.qty * rate, updated: data.at ? stamp(data.at) : "",
+  return { series, rate, u, pct, conv: s.qty * rate, updated: data.at ? stamp(data.at) : "", source: src.name,
     rateLine: whole(u) + " " + s.src + " = " + fmt(u * rate) + " " + s.dst,
     change: (pct > 0 ? "\u25B2 " : pct < 0 ? "\u25BC " : "") + Math.abs(pct).toFixed(2) + "%",
-    date: new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", weekday: "short", timeZone: "UTC" }).format(new Date(data.day + "T12:00:00Z")) };
+    date: new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", weekday: "short", timeZone: "UTC" }).format(new Date(src.day + "T12:00:00Z")) };
 }
 
 // ---------- 캐릭터 그림 (한 번 받으면 폰에 저장) ----------
@@ -159,7 +187,9 @@ async function buildWidget(family, s, data) {
     text(w, money(s.dst, f.conv), F.hero(26), C.accent, { scale: 0.5 });
     w.addSpacer(2);
     text(w, f.rateLine, F.reg(11), C.gray, { scale: 0.7 });
-    if (f.updated) text(w, f.updated, F.reg(11), C.gray, { scale: 0.7 });
+    const meta = w.addStack();
+    text(meta, f.source + " \u00B7", F.reg(11), C.gray); meta.addSpacer(3);
+    if (f.updated) text(meta, f.updated, F.reg(11), C.gray, { scale: 0.7 });
     return w;
   }
 
@@ -187,13 +217,14 @@ async function buildWidget(family, s, data) {
     w.addSpacer();
     const b = w.addStack(); b.centerAlignContent();
     text(b, f.rateLine, F.reg(13), C.gray, { scale: 0.8 }); b.addSpacer(8);
+    text(b, f.source + " \u00B7", F.reg(12), C.gray); b.addSpacer(3);
     if (f.updated) text(b, f.updated, F.reg(12), C.gray);
     return w;
   }
 
   // large, extraLarge
   const head = w.addStack(); head.centerAlignContent();
-  text(head, "환율 비교", F.semi(17), C.ink); head.addSpacer(); text(head, f.date, F.reg(13), C.gray);
+  text(head, "환율 비교", F.semi(17), C.ink); head.addSpacer(); text(head, f.date + " \u00B7 " + f.source, F.reg(13), C.gray);
   w.addSpacer(10);
   const pics = w.addStack(); pics.centerAlignContent();
   picture(pics, srcArt, 84).url = link("src"); pics.addSpacer(); text(pics, "\u2192", F.semi(22), C.gray); pics.addSpacer(); picture(pics, dstArt, 84).url = link("dst");
@@ -248,7 +279,7 @@ async function menu(data) {
   for (;;) {
     const a = new Alert(), f = data ? facts(s, data) : null;
     a.title = "환율 비교";
-    a.message = f ? money(s.src, s.qty) + " = " + money(s.dst, f.conv) + "\n" + f.rateLine + " (" + f.date + ")" : s.src + " \u2192 " + s.dst + "\n환율을 아직 불러오지 못했어요";
+    a.message = f ? money(s.src, s.qty) + " = " + money(s.dst, f.conv) + "\n" + f.rateLine + " (" + f.date + ", " + f.source + ")" : s.src + " \u2192 " + s.dst + "\n환율을 아직 불러오지 못했어요";
     a.addAction("보낼 통화 바꾸기 (지금 " + s.src + ")");
     a.addAction("받을 통화 바꾸기 (지금 " + s.dst + ")");
     a.addAction("금액 입력 (지금 " + whole(s.qty) + ")");

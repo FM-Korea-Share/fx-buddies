@@ -21,7 +21,7 @@ Currency mascot images for the 환율 비교 (currency compare) widget.
 `fx-buddies.js` is a [Scriptable](https://apps.apple.com/app/id1405459188) widget for any iPhone. Install guide (Korean): https://fm-korea-share.github.io/fx-buddies/
 
 - Tap the widget to open a menu: source currency, target currency, type an amount, swap.
-- Rates: [fawazahmed0/currency-api](https://github.com/fawazahmed0/exchange-api) via jsDelivr, KRW base, one point every 2 days for a month plus today. Rates and mascots are cached on the phone for offline use.
+- Rates: ECB reference rates through [Frankfurter](https://frankfurter.dev) (KRW, JPY, CNY, THB, MYR, SGD, PHP; one month of working days in one request). TWD and VND are not published by the ECB, so they come from [fawazahmed0/currency-api](https://github.com/fawazahmed0/exchange-api) via jsDelivr (one point every 2 days plus today). Both are turned into "per 1 KRW" and the widget labels each pair ECB, ECB·기타 or 기타. Rates and mascots are cached on the phone for offline use.
 
 ## Tests
 
