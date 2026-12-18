@@ -82,20 +82,8 @@ export function makeAlerts(answers = []) {
   return { Alert, shown };
 }
 
-// web: a script of answers for WebView pages. Each page's evaluateJavaScript(js, true) resolves with the next answer
-// (a string the page passed to completion), or never resolves when the answer is null (the person closed the sheet).
-export function makeWeb(answers = []) {
-  const pages = [];
-  class WebView {
-    async loadHTML(html) { this.html = html; pages.push(this); }
-    evaluateJavaScript(js, useCallback) { this.js = js; const a = answers.shift(); return a == null ? new Promise(() => {}) : Promise.resolve(a); }
-    async present() { this.presented = true; }
-  }
-  return { WebView, pages };
-}
-
 // Runs the script once, as Scriptable would, and returns what it set as the widget plus its helpers.
-export async function run({ family = "medium", inApp = false, disk = makeDisk(), net = makeNet({}), alerts = makeAlerts(), web = makeWeb(), now = Date.UTC(2026, 11, 18, 9, 0), parameter = null, query = {} } = {}) {
+export async function run({ family = "medium", inApp = false, disk = makeDisk(), net = makeNet({}), alerts = makeAlerts(), now = Date.UTC(2026, 11, 18, 9, 0), parameter = null, query = {} } = {}) {
   const out = { widget: null, completed: false };
   const RealDate = Date;
   class FixedDate extends RealDate { constructor(...a) { super(...(a.length ? a : [now])); } static now() { return now; } }
@@ -103,7 +91,7 @@ export async function run({ family = "medium", inApp = false, disk = makeDisk(),
     console, Intl, JSON, Math, Promise, Object, Array, String, Number, Map, Set, Error, isNaN, parseFloat, parseInt,
     Date: FixedDate,
     Color, Font, Size, Point, Rect, Path, Image, DrawContext, LinearGradient, ListWidget,
-    FileManager: disk.FileManager, Request: net.Request, Alert: alerts.Alert, WebView: web.WebView,
+    FileManager: disk.FileManager, Request: net.Request, Alert: alerts.Alert,
     config: { widgetFamily: inApp ? undefined : family, runsInWidget: !inApp, runsInApp: inApp, runsWithSiri: false },
     args: { widgetParameter: parameter, queryParameters: query },
     Script: { setWidget: w => { out.widget = w; }, complete: () => { out.completed = true; }, name: () => "fx-buddies" },
@@ -116,6 +104,6 @@ export async function run({ family = "medium", inApp = false, disk = makeDisk(),
   vm.createContext(sandbox);
   await vm.runInContext("(async () => {\n" + src + "\n})()", sandbox, { filename: "fx-buddies.js" });
   out.api = sandbox.FX;
-  out.disk = disk; out.net = net; out.alerts = alerts; out.web = web;
+  out.disk = disk; out.net = net; out.alerts = alerts;
   return out;
 }
