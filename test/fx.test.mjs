@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { run, makeDisk, makeNet, makeAlerts } from "./mock.mjs";
+import { run, makeDisk, makeNet, makeAlerts, makeWeb } from "./mock.mjs";
 
 const API = "https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@";
 const ART = "https://cdn.jsdelivr.net/gh/FM-Korea-Share/fx-buddies@main/";
@@ -158,8 +158,8 @@ test("offline with nothing saved says there are no rates yet", async () => {
 // --- menu in the app ---------------------------------------------------------
 test("in the app, typing an amount saves it", async () => {
   const disk = makeDisk();
-  // menu: pick "금액 입력" (index 2), type 50,000, then close (cancel)
-  await run({ inApp: true, net: online(), disk, alerts: makeAlerts([2, { text: "50,000", index: 0 }, -1]) });
+  // menu: pick "금액 입력" (index 2), type 50,000 in the amount page, then close the menu (cancel)
+  await run({ inApp: true, net: online(), disk, alerts: makeAlerts([2, -1]), web: makeWeb(["50,000"]) });
   assert.equal(JSON.parse(disk.files.get(STATE)).qty, 50000);
 });
 
@@ -189,11 +189,36 @@ for (const family of ["medium", "large"]) {
   });
 }
 
-test("opened from the amount, the app asks for the amount at once and saves it", async () => {
-  const disk = makeDisk(), alerts = makeAlerts([{ text: "30,000", index: 0 }]);
-  await run({ inApp: true, query: { go: "qty" }, net: online(), disk, alerts });
+test("opened from the amount, the app shows the amount page at once and saves it", async () => {
+  const disk = makeDisk(), alerts = makeAlerts([]), web = makeWeb(["30,000"]);
+  await run({ inApp: true, query: { go: "qty" }, net: online(), disk, alerts, web });
   assert.equal(JSON.parse(disk.files.get(STATE)).qty, 30000);
-  assert.equal(alerts.shown.length, 1, "no menu before or after");
+  assert.equal(alerts.shown.length, 0, "no menu before or after");
+  assert.equal(web.pages.length, 1);
+});
+
+test("closing the amount page without saving changes nothing", async () => {
+  const disk = makeDisk(), web = makeWeb([null]);
+  await run({ inApp: true, query: { go: "qty" }, net: online(), disk, web });
+  assert.equal(disk.files.has(STATE) ? JSON.parse(disk.files.get(STATE)).qty : 10000, 10000);
+});
+
+test("the amount page uses a number keyboard, starts at the current amount with commas, and groups digits as you type", async () => {
+  const web = makeWeb(["10,000"]);
+  await run({ inApp: true, query: { go: "qty" }, net: online(), web });
+  const html = web.pages[0].html;
+  assert.match(html, /inputmode="decimal"/);
+  assert.match(html, /value="10,000"/);
+  assert.match(html, /addEventListener\("input"/);
+});
+
+test("digits are grouped by three, keeping one decimal point", async () => {
+  const { api } = await run({ net: online() });
+  assert.equal(api.groupDigits("1234567"), "1,234,567");
+  assert.equal(api.groupDigits("1,2345"), "12,345");
+  assert.equal(api.groupDigits("1234.56"), "1,234.56");
+  assert.equal(api.groupDigits("12a3.4.5"), "123.45");
+  assert.equal(api.groupDigits(""), "");
 });
 
 test("opened from the target mascot, the app shows the currency list at once", async () => {
@@ -211,6 +236,6 @@ test("opened from the source mascot, picking a currency sets the source", async 
 
 test("a typed amount that is not a number changes nothing", async () => {
   const disk = makeDisk();
-  await run({ inApp: true, net: online(), disk, alerts: makeAlerts([2, { text: "많이", index: 0 }, -1]) });
+  await run({ inApp: true, net: online(), disk, alerts: makeAlerts([2, -1]), web: makeWeb(["많이"]) });
   assert.equal(disk.files.has(STATE) ? JSON.parse(disk.files.get(STATE)).qty : 10000, 10000);
 });

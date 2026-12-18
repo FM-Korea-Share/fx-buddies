@@ -236,12 +236,65 @@ async function pickCurrency(title, current) {
   const i = await a.presentSheet();
   return i >= 0 && i < CUR.length ? CUR[i] : null;
 }
-async function askAmount(s) {
-  const a = new Alert(); a.title = "금액 입력"; a.message = NAME[s.src] + "(" + s.src + ")로 얼마를 바꿀까요?";
-  a.addTextField("예: 50000", whole(s.qty));
-  a.addAction("저장"); a.addCancelAction("취소");
-  const i = await a.presentAlert();
-  return i === 0 ? parseAmount(a.textFieldValue(0)) : null;
+// 세 자리마다 쉼표: 숫자와 소수점 하나만 남겨요 ("1234567" → "1,234,567", "1234.5" → "1,234.5")
+function groupDigits(s) {
+  const t = String(s).replace(/[^0-9.]/g, ""), dot = t.indexOf(".");
+  const head = (dot < 0 ? t : t.slice(0, dot)).replace(/^0+(?=\d)/, "").replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return dot < 0 ? head : head + "." + t.slice(dot + 1).replace(/\./g, "");
+}
+// 금액 입력 화면: 치는 대로 쉼표가 찍히고, 아래에 환산 금액이 보여요.
+// Scriptable은 이 화면을 스스로 닫을 수 없어서, 저장 뒤에 아래로 쓸어내려 닫아요.
+function amountPage(s, rate) {
+  const esc = x => String(x).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  return `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<style>
+:root{--g:#FAF6EC;--w:#F1E9D6;--i:#2E2418;--s:#6E6457;--a:#9A6A00}
+@media (prefers-color-scheme:dark){:root{--g:#241C14;--w:#33281C;--i:#F5EEDF;--s:#BDB3A3;--a:#F2B93B}}
+body{margin:0;background:var(--g);color:var(--i);font:17px/1.5 -apple-system,"Apple SD Gothic Neo",sans-serif;padding:28px 22px}
+h1{font-size:22px;margin:0 0 4px}p{margin:0 0 18px;color:var(--s)}
+.box{display:flex;align-items:baseline;gap:10px;background:var(--w);border-radius:16px;padding:14px 16px}
+input{flex:1;min-width:0;border:0;background:transparent;color:var(--i);font:700 34px/1.2 -apple-system,sans-serif;outline:none}
+.cur{font-weight:600;color:var(--s)}
+#conv{margin:12px 4px 22px;color:var(--a);font-weight:600;min-height:1.5em}
+button{width:100%;padding:15px;border:0;border-radius:14px;background:var(--i);color:var(--g);font:600 18px -apple-system,sans-serif}
+button:disabled{opacity:.4}#msg{margin-top:16px;color:var(--s);text-align:center}
+</style></head><body>
+<h1>금액 입력</h1><p>${esc(NAME[s.src])}(${esc(s.src)})로 얼마를 바꿀까요?</p>
+<div class="box"><input id="amt" inputmode="decimal" autocomplete="off" value="${esc(groupDigits(s.qty))}"><span class="cur">${esc(s.src)}</span></div>
+<div id="conv"></div>
+<button id="save">저장</button>
+<div id="msg">취소하려면 화면을 아래로 쓸어내리세요</div>
+<script>
+${groupDigits.toString()}
+const amt = document.getElementById("amt"), conv = document.getElementById("conv"), save = document.getElementById("save");
+const RATE = ${rate > 0 ? rate : 0}, SIGN = ${JSON.stringify(SIGN[s.dst])};
+function show() {
+  const v = Number(amt.value.replace(/,/g, ""));
+  const out = v * RATE;
+  conv.textContent = RATE && v > 0 ? "\u2248 " + SIGN + new Intl.NumberFormat("ko-KR", { maximumFractionDigits: out >= 100 ? 0 : 2 }).format(out) : "";
+  save.disabled = !(v > 0);
+}
+amt.addEventListener("input", () => {
+  const before = amt.value.length - amt.selectionStart;
+  amt.value = groupDigits(amt.value);
+  const pos = Math.max(0, amt.value.length - before); amt.setSelectionRange(pos, pos);
+  show();
+});
+show(); setTimeout(() => { amt.focus(); amt.setSelectionRange(amt.value.length, amt.value.length); }, 300);
+</script></body></html>`;
+}
+// onSave(금액)은 '저장'을 누른 순간 불려요. 그 뒤 화면이 닫힐 때까지 기다려요.
+async function askAmount(s, rate, onSave) {
+  const wv = new WebView();
+  await wv.loadHTML(amountPage(s, rate));
+  const saved = wv.evaluateJavaScript(`document.getElementById("save").addEventListener("click", () => {
+    const b = document.getElementById("save"); b.disabled = true; b.textContent = "저장했어요";
+    document.getElementById("msg").textContent = "화면을 아래로 쓸어내려 닫아 주세요";
+    completion(document.getElementById("amt").value);
+  });`, true);
+  const closed = wv.present(false).then(() => null);
+  const v = await Promise.race([saved, closed]);
+  if (v != null) { const q = parseAmount(v); if (q) onSave(q); await closed; }
 }
 async function menu(data) {
   let s = loadState();
@@ -258,7 +311,7 @@ async function menu(data) {
     let next = null;
     if (i === 0) { const c = await pickCurrency("보낼 통화", s.src); if (c) next = applyChoice(s, { kind: "src", code: c }); }
     else if (i === 1) { const c = await pickCurrency("받을 통화", s.dst); if (c) next = applyChoice(s, { kind: "dst", code: c }); }
-    else if (i === 2) { const q = await askAmount(s); if (q) next = applyChoice(s, { kind: "qty", qty: q }); }
+    else if (i === 2) await askAmount(s, f && f.rate, q => { next = applyChoice(s, { kind: "qty", qty: q }); });
     else if (i === 3) next = applyChoice(s, { kind: "swap" });
     else break;
     if (next) { s = next; saveState(s); }
@@ -266,20 +319,20 @@ async function menu(data) {
 }
 
 // 위젯의 한 부분을 눌러 열었을 때: 메뉴 없이 그 일만 하고 끝
-async function direct(go) {
+async function direct(go, data) {
   const s = loadState();
   let next = null;
-  if (go === "qty") { const q = await askAmount(s); if (q) next = applyChoice(s, { kind: "qty", qty: q }); }
+  if (go === "qty") await askAmount(s, data ? facts(s, data).rate : 0, q => saveState(applyChoice(s, { kind: "qty", qty: q })));
   else if (go === "src") { const c = await pickCurrency("보낼 통화", s.src); if (c) next = applyChoice(s, { kind: "src", code: c }); }
   else if (go === "dst") { const c = await pickCurrency("받을 통화", s.dst); if (c) next = applyChoice(s, { kind: "dst", code: c }); }
   if (next) saveState(next);
 }
 
-globalThis.FX ={ rateOf, unitOf, fmt, parseAmount, loadState, saveState, applyChoice, loadRates, facts, buildWidget };
+globalThis.FX = { rateOf, unitOf, fmt, parseAmount, groupDigits, loadState, saveState, applyChoice, loadRates, facts, buildWidget };
 
 const rates = await loadRates();
 const go = (args.queryParameters || {}).go;
-if (config.runsInApp && ["qty", "src", "dst"].includes(go)) await direct(go);
+if (config.runsInApp && ["qty", "src", "dst"].includes(go)) await direct(go, rates);
 else if (config.runsInApp) await menu(rates);
 else Script.setWidget(await buildWidget(config.widgetFamily || "medium", loadState(), rates));
 Script.complete();
