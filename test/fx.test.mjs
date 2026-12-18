@@ -176,6 +176,39 @@ test("in the app, swap from the menu saves the swapped pair", async () => {
   assert.deepEqual(JSON.parse(disk.files.get(STATE)), { src: "JPY", dst: "KRW", qty: 1000 });
 });
 
+// --- tap zones: each part of the widget opens its own step ----------------
+const urlOf = (widget, pick) => widget.all().find(pick)?.url;
+for (const family of ["medium", "large"]) {
+  test(`${family}: mascots open their currency list and the amount opens the keyboard`, async () => {
+    const out = await run({ family, net: online() });
+    const w = out.widget;
+    assert.match(String(urlOf(w, n => n.kind === "image" && String(n.image.name).endsWith("krw.png"))), /go=src$/);
+    assert.match(String(urlOf(w, n => n.kind === "image" && String(n.image.name).endsWith("jpy.png"))), /go=dst$/);
+    assert.match(String(urlOf(w, n => n.kind === "text" && n.text === "10,000")), /go=qty$/);
+    assert.match(String(w.url), /\/run\/fx-buddies$/, "the rest of the widget still opens the menu");
+  });
+}
+
+test("opened from the amount, the app asks for the amount at once and saves it", async () => {
+  const disk = makeDisk(), alerts = makeAlerts([{ text: "30,000", index: 0 }]);
+  await run({ inApp: true, query: { go: "qty" }, net: online(), disk, alerts });
+  assert.equal(JSON.parse(disk.files.get(STATE)).qty, 30000);
+  assert.equal(alerts.shown.length, 1, "no menu before or after");
+});
+
+test("opened from the target mascot, the app shows the currency list at once", async () => {
+  const disk = makeDisk(), alerts = makeAlerts([2]);
+  await run({ inApp: true, query: { go: "dst" }, net: online(), disk, alerts });
+  assert.equal(JSON.parse(disk.files.get(STATE)).dst, "CNY");
+  assert.equal(alerts.shown.length, 1);
+});
+
+test("opened from the source mascot, picking a currency sets the source", async () => {
+  const disk = makeDisk(), alerts = makeAlerts([5]);
+  await run({ inApp: true, query: { go: "src" }, net: online(), disk, alerts });
+  assert.deepEqual(JSON.parse(disk.files.get(STATE)), { src: "MYR", dst: "JPY", qty: 100 });
+});
+
 test("a typed amount that is not a number changes nothing", async () => {
   const disk = makeDisk();
   await run({ inApp: true, net: online(), disk, alerts: makeAlerts([2, { text: "많이", index: 0 }, -1]) });

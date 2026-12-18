@@ -31,6 +31,7 @@ class Node {
   centerAlignContent() {} topAlignContent() {} bottomAlignContent() {}
   leftAlignText() {} rightAlignText() {} centerAlignText() {}
   leftAlignImage() {} rightAlignImage() {} centerAlignImage() {} applyFittingContentMode() {}
+  all() { return [this, ...this.children.flatMap(c => c.all())]; }
   texts() { return this.kind === "text" ? [this.text] : this.children.flatMap(c => c.texts()); }
   images() { return this.kind === "image" ? [this.image] : this.children.flatMap(c => c.images()); }
 }
@@ -82,7 +83,7 @@ export function makeAlerts(answers = []) {
 }
 
 // Runs the script once, as Scriptable would, and returns what it set as the widget plus its helpers.
-export async function run({ family = "medium", inApp = false, disk = makeDisk(), net = makeNet({}), alerts = makeAlerts(), now = Date.UTC(2026, 11, 18, 9, 0), parameter = null } = {}) {
+export async function run({ family = "medium", inApp = false, disk = makeDisk(), net = makeNet({}), alerts = makeAlerts(), now = Date.UTC(2026, 11, 18, 9, 0), parameter = null, query = {} } = {}) {
   const out = { widget: null, completed: false };
   const RealDate = Date;
   class FixedDate extends RealDate { constructor(...a) { super(...(a.length ? a : [now])); } static now() { return now; } }
@@ -92,7 +93,7 @@ export async function run({ family = "medium", inApp = false, disk = makeDisk(),
     Color, Font, Size, Point, Rect, Path, Image, DrawContext, LinearGradient, ListWidget,
     FileManager: disk.FileManager, Request: net.Request, Alert: alerts.Alert,
     config: { widgetFamily: inApp ? undefined : family, runsInWidget: !inApp, runsInApp: inApp, runsWithSiri: false },
-    args: { widgetParameter: parameter, queryParameters: {} },
+    args: { widgetParameter: parameter, queryParameters: query },
     Script: { setWidget: w => { out.widget = w; }, complete: () => { out.completed = true; }, name: () => "fx-buddies" },
     Device: { locale: () => "ko_KR", language: () => "ko", isUsingDarkAppearance: () => false, screenScale: () => 3 },
     App: { close: () => {} },

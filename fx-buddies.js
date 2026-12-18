@@ -118,6 +118,8 @@ function chart(series, w, h) {
 }
 
 // ---------- 위젯 ----------
+// 누르는 곳마다 다른 곳으로: 캐릭터 → 통화 목록, 금액 → 금액 입력, 나머지 → 메뉴
+const link = go => URLScheme.forRunningScript() + "?go=" + go;
 async function buildWidget(family, s, data) {
   const w = new ListWidget();
   w.url = URLScheme.forRunningScript();
@@ -166,15 +168,15 @@ async function buildWidget(family, s, data) {
     const body = w.addStack(); body.centerAlignContent();
     // 왼쪽: 두 통화 (캐릭터 + 코드 + 금액)
     const left = body.addStack(); left.layoutVertically();
-    const row = (code, img, value, color) => {
+    const row = (code, img, value, color, go) => {
       const r = left.addStack(); r.centerAlignContent();
-      picture(r, img, 52); r.addSpacer(6);
-      text(r, code, F.semi(15), C.gray); r.addSpacer(8);
-      text(r, value, F.hero(28), color, { scale: 0.5 }); r.addSpacer();
+      picture(r, img, 52).url = link(go); r.addSpacer(6);
+      text(r, code, F.semi(15), C.gray).url = link(go); r.addSpacer(8);
+      text(r, value, F.hero(28), color, { scale: 0.5 }).url = link("qty"); r.addSpacer();
     };
-    row(s.src, srcArt, whole(s.qty), C.ink);
+    row(s.src, srcArt, whole(s.qty), C.ink, "src");
     left.addSpacer(2);
-    row(s.dst, dstArt, fmt(f.conv), C.accent);
+    row(s.dst, dstArt, fmt(f.conv), C.accent, "dst");
     body.addSpacer(10);
     // 오른쪽: 한 달 그래프와 등락률
     const right = body.addStack(); right.layoutVertically();
@@ -194,15 +196,15 @@ async function buildWidget(family, s, data) {
   text(head, "환율 비교", F.semi(17), C.ink); head.addSpacer(); text(head, f.date, F.reg(13), C.gray);
   w.addSpacer(10);
   const pics = w.addStack(); pics.centerAlignContent();
-  picture(pics, srcArt, 84); pics.addSpacer(); text(pics, "\u2192", F.semi(22), C.gray); pics.addSpacer(); picture(pics, dstArt, 84);
+  picture(pics, srcArt, 84).url = link("src"); pics.addSpacer(); text(pics, "\u2192", F.semi(22), C.gray); pics.addSpacer(); picture(pics, dstArt, 84).url = link("dst");
   w.addSpacer(6);
   const nums = w.addStack(); nums.bottomAlignContent();
   const left = nums.addStack(); left.layoutVertically();
-  text(left, NAME[s.src], F.reg(15), C.gray); text(left, whole(s.qty), F.hero(28), C.ink, { scale: 0.5 });
+  text(left, NAME[s.src], F.reg(15), C.gray).url = link("src"); text(left, whole(s.qty), F.hero(28), C.ink, { scale: 0.5 }).url = link("qty");
   nums.addSpacer(12);
   const right = nums.addStack(); right.layoutVertically();
-  const rn = right.addStack(); rn.addSpacer(); text(rn, NAME[s.dst], F.reg(15), C.gray, { right: true });
-  const rv = right.addStack(); rv.addSpacer(); text(rv, fmt(f.conv), F.hero(28), C.accent, { scale: 0.5, right: true });
+  const rn = right.addStack(); rn.addSpacer(); text(rn, NAME[s.dst], F.reg(15), C.gray, { right: true }).url = link("dst");
+  const rv = right.addStack(); rv.addSpacer(); text(rv, fmt(f.conv), F.hero(28), C.accent, { scale: 0.5, right: true }).url = link("qty");
   w.addSpacer(8);
   const rl = w.addStack(); text(rl, f.rateLine, F.reg(15), C.gray, { scale: 0.85 }); rl.addSpacer(8); text(rl, f.change, F.reg(15), C.gray); rl.addSpacer();
   w.addSpacer(8);
@@ -263,9 +265,21 @@ async function menu(data) {
   }
 }
 
-globalThis.FX = { rateOf, unitOf, fmt, parseAmount, loadState, saveState, applyChoice, loadRates, facts, buildWidget };
+// 위젯의 한 부분을 눌러 열었을 때: 메뉴 없이 그 일만 하고 끝
+async function direct(go) {
+  const s = loadState();
+  let next = null;
+  if (go === "qty") { const q = await askAmount(s); if (q) next = applyChoice(s, { kind: "qty", qty: q }); }
+  else if (go === "src") { const c = await pickCurrency("보낼 통화", s.src); if (c) next = applyChoice(s, { kind: "src", code: c }); }
+  else if (go === "dst") { const c = await pickCurrency("받을 통화", s.dst); if (c) next = applyChoice(s, { kind: "dst", code: c }); }
+  if (next) saveState(next);
+}
+
+globalThis.FX ={ rateOf, unitOf, fmt, parseAmount, loadState, saveState, applyChoice, loadRates, facts, buildWidget };
 
 const rates = await loadRates();
-if (config.runsInApp) await menu(rates);
+const go = (args.queryParameters || {}).go;
+if (config.runsInApp && ["qty", "src", "dst"].includes(go)) await direct(go);
+else if (config.runsInApp) await menu(rates);
 else Script.setWidget(await buildWidget(config.widgetFamily || "medium", loadState(), rates));
 Script.complete();
